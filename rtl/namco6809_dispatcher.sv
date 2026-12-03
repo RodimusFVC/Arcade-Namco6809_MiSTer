@@ -74,41 +74,32 @@ wire is_sk = variant == 8'd4;
 // m6809_0: main CPU, every board
 // m6809_1: Super Pac-Man / Mappy / Phozon sound CPU, Gaplus sub CPU
 // m6809_2: Phozon sub2 CPU, Gaplus sound CPU
-chip_pool_pkg::m6809r_i_t m6809_0_i, m6809_1_i, m6809_2_i;
-chip_pool_pkg::m6809r_o_t m6809_0_o, m6809_1_o, m6809_2_o;
+chip_pool_pkg::m6809_i_t m6809_0_i, m6809_1_i, m6809_2_i;
+chip_pool_pkg::m6809_o_t m6809_0_o, m6809_1_o, m6809_2_o;
 
-chip_pool_pkg::m6809r_i_t sp_m6809_0_i, sp_m6809_1_i, sp_m6809_2_i, sk_m6809_0_i;
+chip_pool_pkg::m6809_i_t sp_m6809_0_i, sp_m6809_1_i, sp_m6809_2_i, sk_m6809_0_i;
 assign m6809_0_i = is_sk ? sk_m6809_0_i : sp_m6809_0_i;
 assign m6809_1_i = sp_m6809_1_i;
 assign m6809_2_i = sp_m6809_2_i;
 
-wire [15:0] m6809_0_a, m6809_1_a, m6809_2_a;
-wire  [7:0] m6809_0_do, m6809_1_do, m6809_2_do;
-wire        m6809_0_rw, m6809_1_rw, m6809_2_rw, m6809_0_lic, m6809_1_lic, m6809_2_lic;
-mc6809is m6809_0
-(
-    .CLK(clk), .fallE_en(m6809_0_i.fall_e), .fallQ_en(m6809_0_i.fall_q), .D(m6809_0_i.d), .DOut(m6809_0_do),
-    .ADDR(m6809_0_a), .RnW(m6809_0_rw), .BS(), .BA(), .nIRQ(m6809_0_i.irq_n), .nFIRQ(m6809_0_i.firq_n),
-    .nNMI(m6809_0_i.nmi_n), .AVMA(), .BUSY(), .LIC(m6809_0_lic), .nHALT(1'b1),
-    .nRESET(~reset & m6809_0_i.reset_n), .nDMABREQ(1'b1), .RegData()
-);
-mc6809is m6809_1
-(
-    .CLK(clk), .fallE_en(m6809_1_i.fall_e), .fallQ_en(m6809_1_i.fall_q), .D(m6809_1_i.d), .DOut(m6809_1_do),
-    .ADDR(m6809_1_a), .RnW(m6809_1_rw), .BS(), .BA(), .nIRQ(m6809_1_i.irq_n), .nFIRQ(m6809_1_i.firq_n),
-    .nNMI(m6809_1_i.nmi_n), .AVMA(), .BUSY(), .LIC(m6809_1_lic), .nHALT(1'b1),
-    .nRESET(~reset & m6809_1_i.reset_n), .nDMABREQ(1'b1), .RegData()
-);
-mc6809is m6809_2
-(
-    .CLK(clk), .fallE_en(m6809_2_i.fall_e), .fallQ_en(m6809_2_i.fall_q), .D(m6809_2_i.d), .DOut(m6809_2_do),
-    .ADDR(m6809_2_a), .RnW(m6809_2_rw), .BS(), .BA(), .nIRQ(m6809_2_i.irq_n), .nFIRQ(m6809_2_i.firq_n),
-    .nNMI(m6809_2_i.nmi_n), .AVMA(), .BUSY(), .LIC(m6809_2_lic), .nHALT(1'b1),
-    .nRESET(~reset & m6809_2_i.reset_n), .nDMABREQ(1'b1), .RegData()
-);
-assign m6809_0_o.a = m6809_0_a;  assign m6809_0_o.dout = m6809_0_do;  assign m6809_0_o.rw = m6809_0_rw;  assign m6809_0_o.lic = m6809_0_lic;
-assign m6809_1_o.a = m6809_1_a;  assign m6809_1_o.dout = m6809_1_do;  assign m6809_1_o.rw = m6809_1_rw;  assign m6809_1_o.lic = m6809_1_lic;
-assign m6809_2_o.a = m6809_2_a;  assign m6809_2_o.dout = m6809_2_do;  assign m6809_2_o.rw = m6809_2_rw;  assign m6809_2_o.lic = m6809_2_lic;
+chip_pool_pkg::m6809_i_t m6809_i [3];
+chip_pool_pkg::m6809_o_t m6809_o [3];
+assign m6809_i[0] = m6809_0_i;  assign m6809_i[1] = m6809_1_i;  assign m6809_i[2] = m6809_2_i;
+assign m6809_0_o = m6809_o[0];  assign m6809_1_o = m6809_o[1];  assign m6809_2_o = m6809_o[2];
+genvar gc;
+generate
+    for (gc = 0; gc < 3; gc = gc + 1) begin : g_m6809
+        m6809sv #(.MODEL("MC6809E")) m6809
+        (
+            .clk(clk), .cen4(1'b0), .e_in(m6809_i[gc].e), .q_in(m6809_i[gc].q), .reset_n(~reset & m6809_i[gc].reset_n),
+            .halt_n(1'b1), .nmi_n(m6809_i[gc].nmi_n), .firq_n(m6809_i[gc].firq_n), .irq_n(m6809_i[gc].irq_n),
+            .mrdy(1'b1), .dmabreq_n(1'b1), .tsc(1'b0), .d(m6809_i[gc].d),
+            .a(m6809_o[gc].a), .dout(m6809_o[gc].dout), .rw(m6809_o[gc].rw), .ba(m6809_o[gc].ba), .bs(m6809_o[gc].bs),
+            .e(m6809_o[gc].e), .q(m6809_o[gc].q), .lic(m6809_o[gc].lic), .avma(m6809_o[gc].avma),
+            .busy(m6809_o[gc].busy), .drive(m6809_o[gc].drive)
+        );
+    end
+endgenerate
 
 // wsg15_0: Super Pac-Man / Phozon / Mappy / Gaplus
 chip_pool_pkg::wsg15_i_t wsg15_0_i;
@@ -151,19 +142,26 @@ assign mb88_0_o.o_wr  = mb88_owr;
 assign mb88_0_o.p     = mb88_p;
 assign mb88_0_o.rom_a = mb88_rom_a;
 
-// mcu_0: Sky Kid HD63701 (mode 6, ROM external: MCU ROM block)
-chip_pool_pkg::hd63701_i_t mcu_0_i;
-chip_pool_pkg::hd63701_o_t mcu_0_o;
-jtframe_6801mcu #(.ROMW(12), .MODEL("HD63701V")) mcu_0
+// mcu_0: Sky Kid HD63701V0 (mode 6; on-chip ROM image = MCU ROM block): chips-repo m6800sv
+chip_pool_pkg::m680x_i_t mcu_0_i;
+chip_pool_pkg::m680x_o_t mcu_0_o;
+logic [13:0] mcu_0_rom_a;
+m6800sv #(.MODEL("HD63701V0")) mcu_0
 (
-    .rst(reset | ~is_sk | mcu_0_i.rst), .clk(clk), .cen(mcu_0_i.cen), .cen_tmr(mcu_0_i.cen_tmr),
-    .irq(mcu_0_i.irq), .nmi(mcu_0_i.nmi),
-    .addr(mcu_0_o.addr), .xdin(mcu_0_i.xdin), .dout(mcu_0_o.dout), .wr(mcu_0_o.wr), .x_cs(mcu_0_o.x_cs), .ba(mcu_0_o.ba),
-    .p1_din(mcu_0_i.p1_din), .p3_din(mcu_0_i.p3_din), .p4_din(mcu_0_i.p4_din),
-    .p1_dout(mcu_0_o.p1_dout), .p3_dout(mcu_0_o.p3_dout), .p4_dout(mcu_0_o.p4_dout),
-    .p2_din(mcu_0_i.p2_din), .p2_dout(mcu_0_o.p2_dout),
-    .rom_addr(), .rom_data(mcu_rom_q), .rom_cs()
+    .clk(clk), .cen4(mcu_0_i.cen4), .reset_n(~reset & is_sk & mcu_0_i.reset_n), .halt_n(1'b1), .mr(1'b1),
+    .re(1'b1), .irq_n(mcu_0_i.irq_n), .nmi_n(mcu_0_i.nmi_n), .d(mcu_0_i.d),
+    .a(mcu_0_o.a), .dout(mcu_0_o.dout), .rw(mcu_0_o.rw), .vma(mcu_0_o.vma), .ba(mcu_0_o.ba),
+    .e(mcu_0_o.e), .q(mcu_0_o.q), .x_cs(mcu_0_o.x_cs), .rom_a(mcu_0_rom_a), .rom_d(mcu_rom_q),
+    .p1_in(mcu_0_i.p1_in), .p2_in(mcu_0_i.p2_in[4:0]), .p3_in(mcu_0_i.p3_in), .p4_in(mcu_0_i.p4_in),
+    .is3_n(mcu_0_i.is3_n), .p1_out(mcu_0_o.p1_out), .p1_ddr(mcu_0_o.p1_ddr),
+    .p2_out(mcu_0_o.p2_out[4:0]), .p2_ddr(mcu_0_o.p2_ddr[4:0]), .p3_out(mcu_0_o.p3_out),
+    .p3_ddr(mcu_0_o.p3_ddr), .p4_out(mcu_0_o.p4_out), .p4_ddr(mcu_0_o.p4_ddr), .os3_n(mcu_0_o.os3_n),
+    .mode()
 );
+assign mcu_0_o.rom_a = mcu_0_rom_a;
+assign mcu_0_o.p2_out[7:5] = 3'b000;  assign mcu_0_o.p2_ddr[7:5] = 3'b000;
+assign mcu_0_o.p5_out = 8'h00;  assign mcu_0_o.p6_out = 8'h00;  assign mcu_0_o.p7_out = 8'h00;
+assign mcu_0_o.p5_ddr = 8'h00;  assign mcu_0_o.p6_ddr = 8'h00;  assign mcu_0_o.p7_ddr = 8'h00;
 
 // cus30_0: Sky Kid CUS30
 chip_pool_pkg::cus30_i_t cus30_0_i;
@@ -233,7 +231,7 @@ logic  [7:0] wave_q;
 /* verilator lint_on UNUSED */
 assign wave_addr  = wsg15_0_o.wave_a;
 assign mcu_rom_addr = !is_sk ? {3'd0, n62_0_rom_a} :
-                      (mcu_0_o.addr[15:12] == 4'hF) ? {2'b11, mcu_0_o.addr[11:0]} : {1'b0, mcu_0_o.addr[12:0]};
+                      (mcu_0_o.a[15:12] == 4'hF) ? {2'b11, mcu_0_o.a[11:0]} : {1'b0, mcu_0_o.a[12:0]};
 
 wire ld_prom  = ioctl_wr0 && ioctl_addr[24:11] == 14'(25'h18000 >> 11);
 wire ld_wave  = ioctl_wr0 && ioctl_addr[24:8]  == 17'(25'h18800 >> 8);

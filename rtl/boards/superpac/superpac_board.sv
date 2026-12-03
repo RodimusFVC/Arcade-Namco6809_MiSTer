@@ -34,12 +34,12 @@ module superpac_board #(parameter int RAM_BLOCKS = 6)
     output logic        video_hblank,
     output logic        video_vblank,
 
-    output chip_pool_pkg::m6809r_i_t  m6809_0_i,
-    input  chip_pool_pkg::m6809r_o_t  m6809_0_o,
-    output chip_pool_pkg::m6809r_i_t  m6809_1_i,
-    input  chip_pool_pkg::m6809r_o_t  m6809_1_o,
-    output chip_pool_pkg::m6809r_i_t  m6809_2_i,
-    input  chip_pool_pkg::m6809r_o_t  m6809_2_o,
+    output chip_pool_pkg::m6809_i_t   m6809_0_i,
+    input  chip_pool_pkg::m6809_o_t   m6809_0_o,
+    output chip_pool_pkg::m6809_i_t   m6809_1_i,
+    input  chip_pool_pkg::m6809_o_t   m6809_1_o,
+    output chip_pool_pkg::m6809_i_t   m6809_2_i,
+    input  chip_pool_pkg::m6809_o_t   m6809_2_o,
     output chip_pool_pkg::wsg15_i_t   wsg15_0_i,
     output logic                      wsg15_0_smp,
     output chip_pool_pkg::namcoio_i_t namcoio_0_i,
@@ -122,6 +122,16 @@ wire sfall_e = (div == 5'd15) & ~pause_x;
 wire sub_on  = phozon | gaplus;
 wire fall_q2 = (div == 5'd15) & ~pause_x & sub_on;
 wire fall_e2 = (div == 5'd23) & ~pause_x & sub_on;
+
+// 6809E E / Q levels: each edge on its old enable clock (falls = the fall_* clocks, rises 16 clk before), pause holds
+logic e0_r, q0_r, e1_r, q1_r, e2_r, q2_r;
+wire e0 = fall_e  ? 1'b0 : ((div == 5'd15) & ~pause_x)          ? 1'b1 : e0_r;
+wire q0 = fall_q  ? 1'b0 : ((div == 5'd7)  & ~pause_x)          ? 1'b1 : q0_r;
+wire e1 = sfall_e ? 1'b0 : ((div == 5'd31) & ~pause_x)          ? 1'b1 : e1_r;
+wire q1 = sfall_q ? 1'b0 : ((div == 5'd23) & ~pause_x)          ? 1'b1 : q1_r;
+wire e2 = fall_e2 ? 1'b0 : ((div == 5'd7)  & ~pause_x & sub_on) ? 1'b1 : e2_r;
+wire q2 = fall_q2 ? 1'b0 : ((div == 5'd31) & ~pause_x & sub_on) ? 1'b1 : q2_r;
+always_ff @(posedge clk) begin e0_r <= e0; q0_r <= q0; e1_r <= e1; q1_r <= q1; e2_r <= e2; q2_r <= q2; end
 
 logic        vblank_start;
 logic        sp_flip = 1'b0;
@@ -420,31 +430,46 @@ always_comb begin
 end
 
 assign m6809_0_i.reset_n = ~cpu_rst;
-assign m6809_0_i.fall_e  = fall_e;
-assign m6809_0_i.fall_q  = fall_q;
+assign m6809_0_i.e       = e0;
+assign m6809_0_i.q       = q0;
+assign m6809_0_i.halt_n    = 1'b1;
+assign m6809_0_i.cen4      = 1'b0;
+assign m6809_0_i.mrdy      = 1'b1;
+assign m6809_0_i.dmabreq_n = 1'b1;
+assign m6809_0_i.tsc       = 1'b0;
 assign m6809_0_i.irq_n   = ~irq_m;
 assign m6809_0_i.firq_n  = 1'b1;
 assign m6809_0_i.nmi_n   = 1'b1;
 assign m6809_0_i.d       = main_di;
 
 assign m6809_1_i.reset_n = ~cpu_rst & latch[5];
-assign m6809_1_i.fall_e  = sfall_e;
-assign m6809_1_i.fall_q  = sfall_q;
+assign m6809_1_i.e       = e1;
+assign m6809_1_i.q       = q1;
+assign m6809_1_i.halt_n    = 1'b1;
+assign m6809_1_i.cen4      = 1'b0;
+assign m6809_1_i.mrdy      = 1'b1;
+assign m6809_1_i.dmabreq_n = 1'b1;
+assign m6809_1_i.tsc       = 1'b0;
 assign m6809_1_i.irq_n   = ~irq_s;
 assign m6809_1_i.firq_n  = 1'b1;
 assign m6809_1_i.nmi_n   = 1'b1;
 assign m6809_1_i.d       = sub_di;
 
 assign m6809_2_i.reset_n = ~cpu_rst & latch[6] & sub_on;
-assign m6809_2_i.fall_e  = fall_e2;
-assign m6809_2_i.fall_q  = fall_q2;
+assign m6809_2_i.e       = e2;
+assign m6809_2_i.q       = q2;
+assign m6809_2_i.halt_n    = 1'b1;
+assign m6809_2_i.cen4      = 1'b0;
+assign m6809_2_i.mrdy      = 1'b1;
+assign m6809_2_i.dmabreq_n = 1'b1;
+assign m6809_2_i.tsc       = 1'b0;
 assign m6809_2_i.irq_n   = ~irq_s2;
 assign m6809_2_i.firq_n  = 1'b1;
 assign m6809_2_i.nmi_n   = 1'b1;
 assign m6809_2_i.d       = sub2_di;
 
 /* verilator lint_off UNUSED */
-wire unused = ^hcnt | ^vcnt | ^m6809_0_o.lic | ^m6809_1_o.lic | ^m6809_2_o.lic | ^namcoio_0_o.out | ^namcoio_1_o.out[7:1];
+wire unused = ^hcnt | ^vcnt | ^m6809_0_o | ^m6809_1_o | ^m6809_2_o | ^namcoio_0_o.out | ^namcoio_1_o.out[7:1];
 /* verilator lint_on UNUSED */
 
 endmodule

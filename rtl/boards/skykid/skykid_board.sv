@@ -28,11 +28,11 @@ module skykid_board #(parameter int RAM_BLOCKS = 6)
     output logic        video_hblank,
     output logic        video_vblank,
 
-    output chip_pool_pkg::m6809r_i_t  m6809_0_i,
-    input  chip_pool_pkg::m6809r_o_t  m6809_0_o,
+    output chip_pool_pkg::m6809_i_t   m6809_0_i,
+    input  chip_pool_pkg::m6809_o_t   m6809_0_o,
 
-    output chip_pool_pkg::hd63701_i_t mcu_0_i,
-    input  chip_pool_pkg::hd63701_o_t mcu_0_o,
+    output chip_pool_pkg::m680x_i_t   mcu_0_i,      // HD63701V0, mode 6
+    input  chip_pool_pkg::m680x_o_t   mcu_0_o,
     input  logic  [7:0] mcu_rom_q,
 
     output chip_pool_pkg::cus30_i_t   cus30_0_i,
@@ -64,21 +64,32 @@ module skykid_board #(parameter int RAM_BLOCKS = 6)
 logic        mcu_rst, mcu_cen, mcu_irq, mcu_wr, mcu_xcs;
 logic  [7:0] mcu_xdin, mcu_p1_din, mcu_dout, mcu_p1_dout;
 logic [15:0] mcu_addr;
-assign mcu_0_i.rst     = mcu_rst;
-assign mcu_0_i.cen     = mcu_cen;
-assign mcu_0_i.cen_tmr = mcu_cen;
-assign mcu_0_i.irq     = mcu_irq;
-assign mcu_0_i.nmi     = 1'b0;
-assign mcu_0_i.xdin    = mcu_xdin;
-assign mcu_0_i.p1_din  = mcu_p1_din;
-assign mcu_0_i.p2_din  = 5'h1F;
-assign mcu_0_i.p3_din  = 8'hFF;
-assign mcu_0_i.p4_din  = 8'hFF;
-assign mcu_addr    = mcu_0_o.addr;
+// The MCU (m6800sv HD63701V0) drives E from the crystal enables: a bus cycle ends on the cen with E high, Q low (data
+// sampled there; address / R/W / x_cs held for the cycle).  P2 straps P22-P20 = 110 (mode 6: multiplexed, partial
+// decode: on-chip ROM + RAM + the external program ROM / RAM / CUS30) #unverified pin levels.
+wire mcu_bus = mcu_cen & mcu_0_o.e & ~mcu_0_o.q;
+assign mcu_0_i.reset_n = ~mcu_rst;
+assign mcu_0_i.halt_n  = 1'b1;
+assign mcu_0_i.mr      = 1'b1;
+assign mcu_0_i.re      = 1'b1;
+assign mcu_0_i.irq_n   = ~mcu_irq;
+assign mcu_0_i.nmi_n   = 1'b1;
+assign mcu_0_i.irq2_n  = 1'b1;
+assign mcu_0_i.is3_n   = 1'b1;
+assign mcu_0_i.tin     = 1'b0;
+assign mcu_0_i.cen4    = mcu_cen;
+assign mcu_0_i.d       = mcu_xdin;
+assign mcu_0_i.rom_d   = 8'hFF;
+assign mcu_0_i.p1_in   = mcu_p1_din;
+assign mcu_0_i.p2_in   = 8'h1E;
+assign mcu_0_i.p3_in   = 8'hFF;
+assign mcu_0_i.p4_in   = 8'hFF;
+assign mcu_0_i.p5_in   = 8'hFF;  assign mcu_0_i.p6_in = 8'hFF;  assign mcu_0_i.p7_in = 8'hFF;
+assign mcu_addr    = mcu_0_o.a;
 assign mcu_dout    = mcu_0_o.dout;
-assign mcu_wr      = mcu_0_o.wr;
+assign mcu_wr      = ~mcu_0_o.rw;
 assign mcu_xcs     = mcu_0_o.x_cs;
-assign mcu_p1_dout = mcu_0_o.p1_dout;
+assign mcu_p1_dout = (mcu_0_o.p1_out & mcu_0_o.p1_ddr) | ~mcu_0_o.p1_ddr;   // pins (inputs pulled high)
 
 logic        c30_cen, c30_bsel, c30_bcs, c30_brnw, c30_scs, c30_srnw;
 logic  [9:0] c30_baddr;
@@ -141,6 +152,12 @@ wire pause_x = pause | (|pause_d);
 
 wire fall_q = (div == 5'd23) & ~pause_x;
 wire fall_e = (div == 5'd31) & ~pause_x;
+
+// 6809E E / Q levels: each edge on its old enable clock (falls = fall_q / fall_e, rises 16 clk before), pause holds
+logic e0_r, q0_r;
+wire e0 = fall_e ? 1'b0 : ((div == 5'd15) & ~pause_x) ? 1'b1 : e0_r;
+wire q0 = fall_q ? 1'b0 : ((div == 5'd7)  & ~pause_x) ? 1'b1 : q0_r;
+always_ff @(posedge clk) begin e0_r <= e0; q0_r <= q0; end
 assign mcu_cen  = (div[2:0] == 3'd3) & ~pause_x;
 assign c30_cen  = (div[3:0] == 4'd5) & ~pause_x;
 assign ce_pix   = div[2:0] == 3'd7;
@@ -206,7 +223,7 @@ wire cpu_rst = reset | ~run_ok;
 
 logic main_mask = 1'b0, mcu_mask = 1'b0, mcu_run = 1'b1, rbank = 1'b0;
 logic irq_m = 1'b0, irq_u = 1'b0;
-wire  mcu_irqw = mcu_xcs && mcu_wr && mcu_addr[15:14] == 2'b01 && mcu_cen;
+wire  mcu_irqw = mcu_xcs && mcu_wr && mcu_addr[15:14] == 2'b01 && mcu_bus;
 always_ff @(posedge clk) begin
     if (cpu_rst) begin
         main_mask <= 1'b0;
@@ -331,15 +348,20 @@ always_comb begin
 end
 
 assign m6809_0_i.reset_n = ~cpu_rst;
-assign m6809_0_i.fall_e  = fall_e;
-assign m6809_0_i.fall_q  = fall_q;
+assign m6809_0_i.e       = e0;
+assign m6809_0_i.q       = q0;
+assign m6809_0_i.halt_n    = 1'b1;
+assign m6809_0_i.cen4      = 1'b0;
+assign m6809_0_i.mrdy      = 1'b1;
+assign m6809_0_i.dmabreq_n = 1'b1;
+assign m6809_0_i.tsc       = 1'b0;
 assign m6809_0_i.irq_n   = ~irq_m;
 assign m6809_0_i.firq_n  = 1'b1;
 assign m6809_0_i.nmi_n   = 1'b1;
 assign m6809_0_i.d       = main_di;
 
 /* verilator lint_off UNUSED */
-wire unused = ^rom_ofs[2] ^ m6809_0_o.lic ^ ^mcu_p1_dout[4:3] ^ ^dsw2[7:2] ^ dsw2[0] ^ in_button2[1];
+wire unused = ^rom_ofs[2] ^ ^m6809_0_o ^ ^mcu_p1_dout[4:3] ^ ^dsw2[7:2] ^ dsw2[0] ^ in_button2[1];
 /* verilator lint_on UNUSED */
 
 endmodule
